@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quản trị · Xe Ghép Thái Bình</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="app.css">
+<style>
+main{max-width:1200px;margin:0 auto;padding:14px}
+#map{height:320px;border-radius:14px;margin-top:12px}
+.pay{display:flex;gap:4px;min-width:190px}.pay input{padding:6px 8px;min-height:38px}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo"><svg viewBox="0 0 24 24"><path d="M5 11l1.5-4.5A2 2 0 0 1 8.4 5h7.2a2 2 0 0 1 1.9 1.5L19 11h1a1 1 0 0 1 1 1v5h-2v2h-3v-2H8v2H5v-2H3v-5a1 1 0 0 1 1-1zm2.1 0h9.8l-1-3.2a1 1 0 0 0-1-.8H9.1a1 1 0 0 0-1 .8z"/></svg></div>
+  <div><b>Quản trị</b><small id="appName">Xe Ghép Thái Bình</small></div>
+  <div class="sp"></div><a href="#" id="logout" hidden>Đăng xuất</a>
+</header>
+<main>
+  <section id="login" class="card" style="max-width:420px;margin:30px auto" hidden>
+    <h2>Đăng nhập quản trị</h2>
+    <label for="pw">Mật khẩu</label><input id="pw" type="password" autocomplete="current-password">
+    <button class="btn pri wide" id="loginBtn" style="margin-top:14px">Đăng nhập</button>
+    <p class="muted">Mật khẩu lần đầu được in ra màn hình lúc khởi động máy chủ.</p>
+    <div class="err" id="loginErr" hidden></div>
+  </section>
+
+  <section id="app" hidden>
+    <div class="tabs" id="tabs"><button data-t="ov" class="on">Tổng quan</button><button data-t="drv">Bác tài <span id="pendN"></span></button><button data-t="trips">Chuyến đi</button><button data-t="set">Cài đặt</button></div>
+
+    <div id="t-ov">
+      <div class="stats" id="stats"></div>
+      <div id="map" class="map"></div>
+    </div>
+
+    <div id="t-drv" hidden class="card scroll"></div>
+
+    <div id="t-trips" hidden>
+      <div class="tabs" id="tripF"><button data-s="" class="on">Tất cả</button><button data-s="searching">Đang tìm xe</button><button data-s="accepted">Đã nhận</button><button data-s="picked">Đang chạy</button><button data-s="done">Hoàn thành</button><button data-s="cancelled">Đã hủy</button><button data-s="expired">Không có xe</button></div>
+      <div class="card scroll" id="tripList"></div>
+    </div>
+
+    <div id="t-set" hidden>
+      <div class="card">
+        <h2>Giá cước và phí ứng dụng</h2>
+        <div class="g2" id="setForm"></div>
+        <button class="btn pri" id="saveSet" style="margin-top:14px">Lưu cài đặt</button>
+        <p class="muted">Đi ghép: giá mỗi ghế = số km × đơn giá, không thấp hơn giá tối thiểu. Bao xe: giá = số km × đơn giá bao xe, không thấp hơn giá tối thiểu. Phí ứng dụng trích theo % mỗi ghế (hoặc % giá bao xe) và cộng vào số tiền bác tài phải nộp khi hoàn thành chuyến.</p>
+      </div>
+      <div class="card" style="margin-top:12px;max-width:520px">
+        <h2>Đổi mật khẩu quản trị</h2>
+        <label for="newPw">Mật khẩu mới (ít nhất 8 ký tự)</label><input id="newPw" type="password" autocomplete="new-password">
+        <button class="btn" id="savePw" style="margin-top:12px">Đổi mật khẩu</button>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="common.js"></script>
+<script>
+{
+let TOKEN = ''; try { TOKEN = sessionStorage.getItem('xg.admin') || ''; } catch (e) {}
+const call = (p, b) => api(p, b, TOKEN).catch(e => { if (e.status === 401) { showLogin(); } throw e; });
+let map = null, carLayer = null, tab = 'ov', tripStatus = '', stopSse = null;
+const FIELDS = [
+  ['app_name', 'Tên ứng dụng', 'text'], ['hotline', 'Số hotline', 'text'], ['radius_km', 'Bán kính tìm xe (km)'], ['commission_pct', 'Phí ứng dụng (%)'],
+  ['ghep_per_km', 'Đi ghép: đơn giá mỗi km mỗi ghế (đ)'], ['ghep_min', 'Đi ghép: giá tối thiểu mỗi ghế (đ)'], ['bao_per_km', 'Bao xe: đơn giá mỗi km (đ)'], ['bao_min', 'Bao xe: giá tối thiểu (đ)'],
+  ['road_factor', 'Hệ số đường đi so với đường chim bay'], ['search_minutes', 'Thời gian chờ bác tài nhận (phút)'], ['debt_limit', 'Hạn mức phí chưa nộp (đ)']
+];
+
+function showLogin() { $('#login').hidden = false; $('#app').hidden = true; $('#logout').hidden = true; }
+$('#loginBtn').onclick = async () => { try { const r = await api('/api/admin/login', { password: $('#pw').value }); TOKEN = r.token; try { sessionStorage.setItem('xg.admin', TOKEN); } catch (e) {} start(); } catch (e) { $('#loginErr').textContent = e.message; $('#loginErr').hidden = false; } };
+$('#pw').addEventListener('keydown', e => { if (e.key === 'Enter') $('#loginBtn').click(); });
+$('#logout').onclick = e => { e.preventDefault(); try { sessionStorage.removeItem('xg.admin'); } catch (err) {} location.reload(); };
+
+async function start() {
+  try { await call('/api/admin/overview'); } catch (e) { return showLogin(); }
+  $('#login').hidden = true; $('#app').hidden = false; $('#logout').hidden = false;
+  if (!map) { map = makeMap('map', TB_CENTER, 11); carLayer = L.layerGroup().addTo(map); }
+  if (!stopSse) stopSse = listen(`/api/events?role=admin&token=${TOKEN}`, () => reload());
+  reload();
+}
+$('#tabs').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; tab = b.dataset.t; $$('#tabs button').forEach(x => x.classList.toggle('on', x === b)); ['ov', 'drv', 'trips', 'set'].forEach(t => $('#t-' + t).hidden = t !== tab); reload(); if (tab === 'ov') setTimeout(() => map.invalidateSize(), 50); };
+let rT; function reload() { clearTimeout(rT); rT = setTimeout(() => { overview(); if (tab === 'drv') drivers(); if (tab === 'trips') trips(); if (tab === 'set') loadSet(); }, 200); }
+setInterval(reload, 30000);
+
+async function overview() {
+  const o = await call('/api/admin/overview');
+  $('#pendN').textContent = o.drivers.pending ? `(${o.drivers.pending} chờ duyệt)` : '';
+  if (tab !== 'ov') return;
+  const s = (label, val, hl) => `<div class="stat ${hl ? 'hl' : ''}"><span class="muted">${label}</span><b>${val}</b></div>`;
+  $('#stats').innerHTML = s('Phí app thu được hôm nay', money(o.today.fee), 1) + s('Chuyến hoàn thành hôm nay', o.today.n) + s('Tiền khách trả hôm nay', money(o.today.gmv))
+    + s('Phí app chưa thu (bác tài nợ)', money(o.debt)) + s('Phí app đã thu', money(o.paid)) + s('Tổng phí app từ trước tới nay', money(o.all.fee))
+    + s('Đang tìm xe', o.searching) + s('Đang chạy', o.running) + s('Bác tài trực tuyến', `${o.drivers.online}/${o.drivers.n}`);
+  carLayer.clearLayers(); o.online.forEach(d => L.marker([d.lat, d.lng], { icon: carIcon() }).bindTooltip(`${d.name} · ${d.plate}`).addTo(carLayer));
+}
+async function drivers() {
+  const r = await call('/api/admin/drivers');
+  const stTxt = { pending: ['Chờ duyệt', 'wait'], active: ['Đang hoạt động', 'ok'], locked: ['Đã khóa', 'bad'] };
+  $('#t-drv').innerHTML = r.items.length ? `<table><tr><th>Bác tài</th><th>Xe</th><th>Trạng thái</th><th>Phí chưa nộp</th><th>Đã nộp</th><th>Thu phí</th><th></th></tr>${r.items.map(d => `<tr>
+    <td><b>${esc(d.name)}</b><br><a href="tel:${esc(d.phone)}">${esc(d.phone)}</a></td><td>${esc(d.car)}<br><span class="plate">${esc(d.plate)}</span> · ${d.seats} ghế</td>
+    <td><span class="badge b-${stTxt[d.status][1]}">${stTxt[d.status][0]}</span>${d.status === 'active' && d.online ? '<br><span class="muted">Trực tuyến</span>' : ''}</td>
+    <td><b>${money(d.debt)}</b></td><td>${money(d.paid)}</td>
+    <td><div class="pay"><input type="number" min="0" step="1000" placeholder="Số tiền" id="pay${d.id}" value="${d.debt || ''}"><button class="btn sm" data-pay="${d.id}">Đã thu</button></div></td>
+    <td>${d.status !== 'active' ? `<button class="btn sm ok" data-st="active" data-id="${d.id}">${d.status === 'pending' ? 'Duyệt' : 'Mở khóa'}</button>` : `<button class="btn sm danger" data-st="locked" data-id="${d.id}">Khóa</button>`}</td></tr>`).join('')}</table>` : '<p class="muted">Chưa có bác tài đăng ký. Gửi đường dẫn /taixe cho các bác tài.</p>';
+}
+$('#t-drv').onclick = async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  try {
+    if (b.dataset.st) { await call(`/api/admin/drivers/${b.dataset.id}`, { status: b.dataset.st }); toast(b.dataset.st === 'active' ? 'Đã duyệt' : 'Đã khóa'); }
+    if (b.dataset.pay) { const v = +$('#pay' + b.dataset.pay).value; await call(`/api/admin/drivers/${b.dataset.pay}/payment`, { amount: v }); toast('Đã ghi nhận ' + money(v)); }
+    drivers(); overview();
+  } catch (err) { toast(err.message, 1); }
+};
+$('#tripF').onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; tripStatus = b.dataset.s; $$('#tripF button').forEach(x => x.classList.toggle('on', x === b)); trips(); };
+async function trips() {
+  const r = await call('/api/admin/trips' + (tripStatus ? '?status=' + tripStatus : ''));
+  $('#tripList').innerHTML = r.items.length ? `<table><tr><th>Mã · Giờ đặt</th><th>Khách</th><th>Lộ trình</th><th>Hình thức</th><th>Tiền</th><th>Phí app</th><th>Bác tài</th><th>Trạng thái</th></tr>${r.items.map(t => `<tr>
+    <td><b>${t.code}</b><br>${fmtTime(t.created_at)}${t.pickup_at ? `<br><span class="muted">Hẹn ${fmtTime(t.pickup_at)}</span>` : ''}</td><td>${esc(t.rider_name || '')}<br><a href="tel:${esc(t.rider_phone)}">${esc(t.rider_phone)}</a></td>
+    <td>${esc(t.pickup_addr)}<br>→ ${esc(t.drop_addr)}<br><span class="muted">${t.km} km</span></td><td>${t.mode === 'bao' ? 'Bao xe' : 'Ghép'} · ${t.seats}</td>
+    <td>${money(t.price)}</td><td>${money(t.commission)}</td><td>${t.driver_name ? esc(t.driver_name) + '<br>' + esc(t.plate) : ''}</td><td><span class="badge b-${STATUS[t.status][1]}">${STATUS[t.status][0]}</span></td></tr>`).join('')}</table>` : '<p class="muted">Chưa có chuyến.</p>';
+}
+async function loadSet() {
+  const c = await api('/api/config');
+  $('#setForm').innerHTML = FIELDS.map(([k, l, t]) => `<div><label for="s_${k}">${l}</label><input id="s_${k}" ${t ? 'type="text"' : 'type="number" step="any" min="0"'} value="${esc(c[k])}"></div>`).join('');
+}
+$('#saveSet').onclick = async () => { const b = {}; FIELDS.forEach(([k, , t]) => { b[k] = t ? $('#s_' + k).value : +$('#s_' + k).value; }); try { await call('/api/admin/settings', b); toast('Đã lưu cài đặt'); } catch (e) { toast(e.message, 1); } };
+$('#savePw').onclick = async () => { try { await call('/api/admin/password', { password: $('#newPw').value }); $('#newPw').value = ''; toast('Đã đổi mật khẩu'); } catch (e) { toast(e.message, 1); } };
+api('/api/config').then(c => $('#appName').textContent = c.app_name).catch(() => {});
+if (TOKEN) start(); else showLogin();
+}
+</script>
+</body>
+</html>

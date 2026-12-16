@@ -1,0 +1,11 @@
+{
+  "name": "xeghep-thaibinh",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Web đặt xe ghép: khách đặt xe, bác tài nhận chuyến trong bán kính, chủ app thu phí theo ghế",
+  "main": "server.js",
+  "engines": { "node": ">=22.5" },
+  "scripts": {
+    "start": "node --no-warnings server.js"
+  }
+}

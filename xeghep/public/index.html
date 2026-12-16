@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#17191e">
+<title>Đặt xe ghép Thái Bình</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="app.css">
+<style>
+.layout{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);min-height:calc(100vh - 54px)}
+#map{position:sticky;top:0;height:calc(100vh - 54px)}
+.side{padding:16px;display:flex;flex-direction:column;gap:12px}
+.mapbtn{position:absolute;z-index:500;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px}
+.near{position:absolute;z-index:500;left:12px;top:12px;background:#fff;border-radius:12px;padding:8px 12px;font-size:14px;font-weight:600;box-shadow:0 2px 10px #0003}
+.mapwrap{position:relative}
+.picking{position:absolute;z-index:500;left:50%;top:12px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:12px;padding:8px 14px;font-size:14px}
+@media(max-width:820px){.layout{grid-template-columns:minmax(0,1fr)}#map{position:relative;height:42vh}.side{padding:12px}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo"><svg viewBox="0 0 24 24"><path d="M5 11l1.5-4.5A2 2 0 0 1 8.4 5h7.2a2 2 0 0 1 1.9 1.5L19 11h1a1 1 0 0 1 1 1v5h-2v2h-3v-2H8v2H5v-2H3v-5a1 1 0 0 1 1-1zm2.1 0h9.8l-1-3.2a1 1 0 0 0-1-.8H9.1a1 1 0 0 0-1 .8z"/></svg></div>
+  <div><b id="appName">Xe Ghép Thái Bình</b><small>Đón tận nhà · trả tận nơi</small></div>
+  <div class="sp"></div>
+  <a href="/taixe">Bạn là bác tài?</a>
+</header>
+
+<div class="layout">
+  <div class="mapwrap">
+    <div id="map" class="map"></div>
+    <div class="near" id="near">Đang tìm xe quanh bạn…</div>
+    <div class="picking" id="picking" hidden>Chạm lên bản đồ để chọn điểm đến</div>
+    <div class="mapbtn"><button class="btn sm" id="locBtn">Vị trí của tôi</button></div>
+  </div>
+
+  <div class="side">
+    <!-- Màn đặt xe -->
+    <section id="book" class="card">
+      <h2>Đặt xe</h2>
+      <label for="pickAddr">Điểm đón</label>
+      <div class="inline"><input id="pickAddr" placeholder="Đang lấy vị trí của bạn…" autocomplete="street-address"><button class="btn sm" id="gpsBtn" title="Lấy lại vị trí">Định vị</button></div>
+      <div class="muted" id="pickHint">Kéo ghim cam trên bản đồ để chỉnh đúng chỗ đón.</div>
+
+      <label for="dropAddr">Điểm đến</label>
+      <div class="inline"><input id="dropAddr" placeholder="Nhập địa chỉ hoặc tên nơi đến" autocomplete="off"><button class="btn sm" id="pickMapBtn">Chọn trên bản đồ</button></div>
+      <div class="sug" id="sug" hidden></div>
+      <div class="chips" id="chips"></div>
+
+      <label>Hình thức</label>
+      <div class="seg" id="mode"><button data-m="ghep" class="on">Đi ghép<small>Tính tiền theo ghế</small></button><button data-m="bao">Bao xe<small>Tính tiền theo km</small></button></div>
+
+      <div class="g2">
+        <div><label id="seatLab">Số ghế</label><div class="step"><button id="minus" aria-label="Bớt ghế">−</button><span id="seats">1</span><button id="plus" aria-label="Thêm ghế">+</button></div></div>
+        <div><label for="when">Thời gian đón</label><select id="when"><option value="now">Đi ngay</option><option value="later">Hẹn giờ</option></select></div>
+      </div>
+      <input type="datetime-local" id="whenAt" hidden style="margin-top:8px">
+
+      <div class="g2">
+        <div><label for="phone">Số điện thoại *</label><input id="phone" type="tel" inputmode="tel" placeholder="09xx xxx xxx" autocomplete="tel"></div>
+        <div><label for="name">Họ tên</label><input id="name" placeholder="Để bác tài xưng hô" autocomplete="name"></div>
+      </div>
+      <label for="note">Ghi chú cho bác tài</label>
+      <input id="note" placeholder="VD: có 1 vali, đón ở cổng chợ">
+
+      <div class="card" style="margin-top:14px;background:#faf8f4" id="quoteBox">
+        <div class="muted" id="quoteHint">Chọn điểm đến để xem giá</div>
+        <div id="quote" hidden>
+          <div class="row"><div class="grow"><div class="muted">Tổng tiền dự kiến</div><div class="price" id="qPrice"></div></div><div class="muted" style="text-align:right" id="qKm"></div></div>
+          <div class="muted" id="qDetail"></div>
+        </div>
+      </div>
+      <div class="err" id="bookErr" hidden></div>
+      <button class="btn pri wide" id="bookBtn" style="margin-top:12px;min-height:54px;font-size:17px">Đặt xe</button>
+      <p class="muted" style="margin:10px 0 0">Thanh toán tiền mặt hoặc chuyển khoản trực tiếp cho bác tài khi đi. Khoảng cách tính gần đúng theo đường đi.</p>
+      <p class="muted" style="margin:6px 0 0"><a href="#" id="lookupLink">Tra cứu chuyến đã đặt</a></p>
+      <div id="lookup" hidden class="g2" style="margin-top:8px"><input id="lkCode" placeholder="Mã chuyến"><input id="lkPhone" type="tel" placeholder="Số điện thoại"><button class="btn" id="lkBtn" style="grid-column:1/-1">Xem chuyến</button></div>
+    </section>
+
+    <!-- Màn theo dõi chuyến -->
+    <section id="track" class="card" hidden>
+      <div class="row"><h2 class="grow" style="margin:0">Chuyến <span id="tCode"></span></h2><span class="badge" id="tStatus"></span></div>
+      <div class="timeline" id="tLine"><i></i><i></i><i></i><i></i></div>
+      <div id="tSearch"><p class="row"><span class="pulse"></span><span id="tSearchTxt">Đang gửi yêu cầu tới các bác tài trong bán kính 20 km…</span></p></div>
+      <div id="tDriver" hidden class="card" style="background:#faf8f4"></div>
+      <div class="addr"><i></i><div id="tPick"></div><i class="to"></i><div id="tDrop"></div></div>
+      <div class="kv"><span>Hình thức</span><b id="tMode"></b></div>
+      <div class="kv"><span>Quãng đường</span><b id="tKm"></b></div>
+      <div class="kv"><span>Tổng tiền</span><b id="tPrice"></b></div>
+      <div class="kv" id="tWhenRow"><span>Giờ đón</span><b id="tWhen"></b></div>
+      <div class="err" id="tErr" hidden></div>
+      <div class="row" style="margin-top:12px"><button class="btn danger" id="cancelBtn">Hủy chuyến</button><button class="btn pri grow" id="newBtn" hidden>Đặt chuyến mới</button></div>
+      <p class="muted" style="margin:10px 0 0">Giữ mã chuyến và số điện thoại để tra cứu lại khi cần.</p>
+    </section>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="common.js"></script>
+<script>
+{
+const PLACES = [
+  ['TP Thái Bình', 20.4463, 106.3366], ['Hà Nội (BX Mỹ Đình)', 21.0283, 105.7787], ['Hà Nội (BX Giáp Bát)', 20.9806, 105.8414],
+  ['Sân bay Nội Bài', 21.2187, 105.8042], ['Hải Phòng', 20.8449, 106.6881], ['Nam Định', 20.4200, 106.1683], ['Hưng Yên', 20.6464, 106.0511]
+];
+const st = { pick: null, drop: null, mode: 'ghep', seats: 1, picking: false, trip: null, stop: null };
+let CFG = { radius_km: 20 };
+const map = makeMap('map');
+const pickM = L.marker(TB_CENTER, { icon: pin('', 'Đ'), draggable: true });
+const dropM = L.marker(TB_CENTER, { icon: pin('to', 'Đ') });
+const carLayer = L.layerGroup().addTo(map);
+let driverM = null;
+
+api('/api/config').then(c => { CFG = c; $('#appName').textContent = c.app_name; document.title = 'Đặt xe · ' + c.app_name; }).catch(() => {});
+try { $('#phone').value = localStorage.getItem('xg.phone') || ''; $('#name').value = localStorage.getItem('xg.name') || ''; } catch (e) {}
+$('#chips').innerHTML = PLACES.map((p, i) => `<button class="chip" data-i="${i}">${esc(p[0])}</button>`).join('');
+
+// ----- Điểm đón -----
+async function setPick(lat, lng, addr) {
+  st.pick = { lat, lng }; pickM.setLatLng([lat, lng]).addTo(map);
+  if (addr != null) $('#pickAddr').value = addr;
+  else { $('#pickAddr').placeholder = 'Đang tìm địa chỉ…'; try { const r = await api(`/api/geo/reverse?lat=${lat}&lng=${lng}`); if (r.addr && !$('#pickAddr').dataset.typed) $('#pickAddr').value = r.addr; } catch (e) {} $('#pickAddr').placeholder = 'Nhập số nhà, thôn, xã…'; }
+  refresh();
+}
+async function locate(center) {
+  $('#gpsBtn').disabled = true;
+  try { const [lat, lng] = await getPosition(); delete $('#pickAddr').dataset.typed; await setPick(lat, lng); if (center) map.setView([lat, lng], 15); }
+  catch (e) { $('#pickHint').textContent = e.message + '. Bạn có thể kéo ghim trên bản đồ hoặc nhập địa chỉ.'; if (!st.pick) setPick(TB_CENTER[0], TB_CENTER[1], ''); }
+  $('#gpsBtn').disabled = false;
+}
+pickM.on('dragend', () => { const p = pickM.getLatLng(); delete $('#pickAddr').dataset.typed; setPick(p.lat, p.lng); });
+$('#pickAddr').addEventListener('input', () => { $('#pickAddr').dataset.typed = 1; });
+$('#gpsBtn').onclick = () => locate(true);
+$('#locBtn').onclick = () => locate(true);
+
+// ----- Điểm đến -----
+function setDrop(lat, lng, name) {
+  st.drop = { lat, lng }; dropM.setLatLng([lat, lng]).addTo(map); if (name != null) $('#dropAddr').value = name;
+  $('#sug').hidden = true; st.picking = false; $('#picking').hidden = true;
+  if (st.pick) map.fitBounds(L.latLngBounds([[st.pick.lat, st.pick.lng], [lat, lng]]).pad(0.25));
+  refresh();
+}
+$('#chips').onclick = e => { const b = e.target.closest('[data-i]'); if (!b) return; const p = PLACES[b.dataset.i]; setDrop(p[1], p[2], p[0]); };
+let sugT;
+$('#dropAddr').addEventListener('input', () => {
+  clearTimeout(sugT); const q = $('#dropAddr').value.trim(); st.drop = null; map.removeLayer(dropM); refresh();
+  if (q.length < 3) { $('#sug').hidden = true; return; }
+  sugT = setTimeout(async () => {
+    try { const r = await api('/api/geo/search?q=' + encodeURIComponent(q)); const box = $('#sug');
+      box.innerHTML = r.items.length ? r.items.map((x, i) => `<button data-i="${i}">${esc(x.name)}</button>`).join('') : '<div class="muted" style="padding:10px 12px">Không thấy địa chỉ. Hãy bấm "Chọn trên bản đồ".</div>';
+      box.hidden = false; box.onclick = e => { const b = e.target.closest('[data-i]'); if (b) { const x = r.items[b.dataset.i]; setDrop(x.lat, x.lng, x.name); } };
+    } catch (e) {}
+  }, 600);
+});
+$('#pickMapBtn').onclick = () => { st.picking = true; $('#picking').hidden = false; if (innerWidth < 820) $('#map').scrollIntoView({ behavior: 'smooth' }); };
+map.on('click', async e => {
+  if (!st.picking) return;
+  setDrop(e.latlng.lat, e.latlng.lng, 'Điểm đã chọn trên bản đồ');
+  try { const r = await api(`/api/geo/reverse?lat=${e.latlng.lat}&lng=${e.latlng.lng}`); if (r.addr) $('#dropAddr').value = r.addr; } catch (err) {}
+});
+
+// ----- Hình thức, số ghế, giờ -----
+$('#mode').onclick = e => { const b = e.target.closest('[data-m]'); if (!b) return; st.mode = b.dataset.m; $$('#mode button').forEach(x => x.classList.toggle('on', x === b)); $('#seatLab').textContent = st.mode === 'bao' ? 'Số người đi' : 'Số ghế'; refresh(); };
+const setSeats = n => { st.seats = Math.max(1, Math.min(16, n)); $('#seats').textContent = st.seats; refresh(); };
+$('#minus').onclick = () => setSeats(st.seats - 1); $('#plus').onclick = () => setSeats(st.seats + 1);
+$('#when').onchange = () => { const later = $('#when').value === 'later'; $('#whenAt').hidden = !later; if (later && !$('#whenAt').value) { const d = new Date(Date.now() + 3600e3); d.setMinutes(0, 0, 0); $('#whenAt').value = new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); } };
+
+// ----- Giá và xe quanh đây -----
+let qT;
+function refresh() { clearTimeout(qT); qT = setTimeout(() => { quote(); nearby(); }, 250); }
+async function quote() {
+  if (!st.pick || !st.drop) { $('#quote').hidden = true; $('#quoteHint').hidden = false; return; }
+  try {
+    const q = await api('/api/quote', { pickup_lat: st.pick.lat, pickup_lng: st.pick.lng, drop_lat: st.drop.lat, drop_lng: st.drop.lng, seats: st.seats, mode: st.mode });
+    $('#qPrice').textContent = money(q.price); $('#qKm').textContent = `khoảng ${q.km} km`;
+    $('#qDetail').textContent = q.mode === 'bao' ? 'Bao trọn xe, giá theo quãng đường' : `${money(q.perSeat)} / ghế × ${q.seats} ghế`;
+    $('#quote').hidden = false; $('#quoteHint').hidden = true;
+  } catch (e) { $('#quoteHint').textContent = e.message; }
+}
+async function nearby() {
+  if (!st.pick || st.trip) return;
+  try {
+    const r = await api(`/api/nearby?lat=${st.pick.lat}&lng=${st.pick.lng}&seats=${st.seats}&mode=${st.mode}`);
+    carLayer.clearLayers(); r.cars.forEach(c => L.marker([c.lat, c.lng], { icon: carIcon(), interactive: false }).addTo(carLayer));
+    $('#near').textContent = r.count ? `${r.count} xe trong ${r.radius} km · gần nhất ${r.nearest} km` : `Chưa có xe trống trong ${r.radius} km`;
+  } catch (e) { $('#near').textContent = 'Không tải được danh sách xe'; }
+}
+setInterval(() => { if (!st.trip) nearby(); }, 20000);
+
+// ----- Đặt xe -----
+$('#bookBtn').onclick = async () => {
+  const err = m => { $('#bookErr').textContent = m; $('#bookErr').hidden = !m; };
+  err('');
+  if (!st.pick) return err('Chưa có vị trí đón. Bấm "Định vị" hoặc kéo ghim trên bản đồ.');
+  if (!$('#pickAddr').value.trim()) return err('Vui lòng nhập địa chỉ đón cụ thể.');
+  if (!st.drop) return err('Vui lòng chọn điểm đến từ gợi ý, nút có sẵn hoặc trên bản đồ.');
+  const phone = $('#phone').value.trim();
+  if (!/^(0|\+?84)\d{9}$/.test(phone.replace(/[\s.\-]/g, ''))) return err('Số điện thoại chưa đúng (10 số, bắt đầu bằng 0).');
+  let pickup_at = null;
+  if ($('#when').value === 'later') { pickup_at = new Date($('#whenAt').value).getTime(); if (!(pickup_at > Date.now())) return err('Giờ hẹn phải sau thời điểm hiện tại.'); }
+  $('#bookBtn').disabled = true;
+  try {
+    const t = await api('/api/trips', { rider_phone: phone, rider_name: $('#name').value, pickup_addr: $('#pickAddr').value, pickup_lat: st.pick.lat, pickup_lng: st.pick.lng,
+      drop_addr: $('#dropAddr').value, drop_lat: st.drop.lat, drop_lng: st.drop.lng, seats: st.seats, mode: st.mode, note: $('#note').value, pickup_at });
+    try { localStorage.setItem('xg.phone', phone); localStorage.setItem('xg.name', $('#name').value); localStorage.setItem('xg.trip', JSON.stringify({ code: t.code, phone })); } catch (e) {}
+    startTrack(t.code, phone, t);
+  } catch (e) { err(e.message); }
+  $('#bookBtn').disabled = false;
+};
+$('#lookupLink').onclick = e => { e.preventDefault(); $('#lookup').hidden = !$('#lookup').hidden; $('#lkPhone').value = $('#phone').value; };
+$('#lkBtn').onclick = async () => { const code = $('#lkCode').value.trim().toUpperCase(), phone = $('#lkPhone').value.trim(); try { const t = await api(`/api/trips/${encodeURIComponent(code)}?phone=${encodeURIComponent(phone)}`); startTrack(code, phone, t); } catch (e) { toast(e.message, 1); } };
+
+// ----- Theo dõi chuyến -----
+function startTrack(code, phone, t) {
+  st.trip = { code, phone }; $('#book').hidden = true; $('#track').hidden = false; carLayer.clearLayers(); $('#near').hidden = true;
+  if (st.stop) st.stop();
+  st.stop = listen(`/api/events?role=rider&code=${encodeURIComponent(code)}&phone=${encodeURIComponent(phone)}`, m => {
+    if (m.type === 'loc' && driverM) driverM.setLatLng([m.lat, m.lng]);
+    if (m.msg) toast(m.msg);
+    if (m.type === 'trip') load();
+  });
+  if (t) show(t); load();
+}
+let lastStatus = null;
+async function load() {
+  if (!st.trip) return;
+  try { show(await api(`/api/trips/${encodeURIComponent(st.trip.code)}?phone=${encodeURIComponent(st.trip.phone)}`)); }
+  catch (e) { if (e.status === 404) { endTrack(); toast('Không tìm thấy chuyến', 1); } }
+}
+setInterval(() => { if (st.trip) load(); }, 15000);
+function show(t) {
+  const [label, cls] = STATUS[t.status] || [t.status, 'wait'];
+  $('#tCode').textContent = t.code; $('#tStatus').textContent = label; $('#tStatus').className = 'badge b-' + cls;
+  const idx = { searching: 0, accepted: 1, arriving: 2, picked: 3, done: 4 }[t.status] ?? -1;
+  $$('#tLine i').forEach((x, i) => x.classList.toggle('on', i < idx));
+  $('#tSearch').hidden = t.status !== 'searching';
+  $('#tPick').textContent = t.pickup_addr; $('#tDrop').textContent = t.drop_addr;
+  $('#tMode').textContent = t.mode === 'bao' ? `Bao xe · ${t.seats} người` : `Đi ghép · ${t.seats} ghế`;
+  $('#tKm').textContent = `khoảng ${t.km} km`; $('#tPrice').textContent = money(t.price) + (t.per_seat ? ` (${money(t.per_seat)}/ghế)` : '');
+  $('#tWhenRow').hidden = !t.pickup_at; if (t.pickup_at) $('#tWhen').textContent = fmtTime(t.pickup_at);
+  const d = t.driver;
+  if (d) {
+    const away = d.lat != null ? kmBetween([d.lat, d.lng], [t.pickup_lat, t.pickup_lng]) : null;
+    $('#tDriver').hidden = false;
+    $('#tDriver').innerHTML = `<div class="driver"><div class="ava">${esc((d.name || '?').trim().split(' ').pop()[0] || '?')}</div><div class="grow"><b>${esc(d.name)}</b><div class="muted">${esc(d.car)}</div><span class="plate">${esc(d.plate)}</span></div></div>
+      ${t.status !== 'done' && t.status !== 'picked' && away != null ? `<p class="muted" style="margin:8px 0 0">Xe cách điểm đón khoảng ${away.toFixed(1)} km</p>` : ''}
+      <div class="row" style="margin-top:10px"><a class="btn ok grow" href="tel:${esc(d.phone)}">Gọi bác tài ${esc(d.phone)}</a></div>`;
+    if (d.lat != null) { if (!driverM) driverM = L.marker([d.lat, d.lng], { icon: carIcon('me') }).addTo(map); else driverM.setLatLng([d.lat, d.lng]); }
+  } else { $('#tDriver').hidden = true; if (driverM) { map.removeLayer(driverM); driverM = null; } }
+  st.pick = { lat: t.pickup_lat, lng: t.pickup_lng }; pickM.setLatLng([t.pickup_lat, t.pickup_lng]).addTo(map); pickM.dragging && pickM.dragging.disable();
+  dropM.setLatLng([t.drop_lat, t.drop_lng]).addTo(map);
+  if (lastStatus !== t.status) {
+    if (lastStatus && t.status === 'accepted') { toast('Đã có bác tài nhận chuyến!'); ding(); }
+    const pts = [[t.pickup_lat, t.pickup_lng], [t.drop_lat, t.drop_lng]]; if (d && d.lat != null && t.status !== 'picked') pts.push([d.lat, d.lng]);
+    map.fitBounds(L.latLngBounds(pts).pad(0.2)); lastStatus = t.status;
+  }
+  const ended = ['done', 'cancelled', 'expired'].includes(t.status);
+  $('#cancelBtn').hidden = !['searching', 'accepted', 'arriving'].includes(t.status);
+  $('#newBtn').hidden = !ended;
+  $('#tErr').hidden = t.status !== 'expired'; $('#tErr').textContent = 'Chưa có bác tài nào nhận chuyến. Bạn thử đặt lại sau ít phút hoặc đổi sang bao xe.';
+  if (ended) { try { localStorage.removeItem('xg.trip'); } catch (e) {} if (st.stop) { st.stop(); st.stop = null; } }
+}
+$('#cancelBtn').onclick = async () => {
+  if ($('#cancelBtn').dataset.sure !== '1') { $('#cancelBtn').dataset.sure = '1'; $('#cancelBtn').textContent = 'Bấm lần nữa để hủy'; setTimeout(() => { $('#cancelBtn').dataset.sure = ''; $('#cancelBtn').textContent = 'Hủy chuyến'; }, 4000); return; }
+  try { show(await api(`/api/trips/${st.trip.code}/cancel`, { phone: st.trip.phone })); toast('Đã hủy chuyến'); } catch (e) { toast(e.message, 1); }
+};
+function endTrack() {
+  st.trip = null; lastStatus = null; if (st.stop) { st.stop(); st.stop = null; } try { localStorage.removeItem('xg.trip'); } catch (e) {}
+  $('#track').hidden = true; $('#book').hidden = false; $('#near').hidden = false; pickM.dragging && pickM.dragging.enable();
+  if (driverM) { map.removeLayer(driverM); driverM = null; } nearby();
+}
+$('#newBtn').onclick = endTrack;
+
+// ----- Khởi động -----
+let saved = null; try { saved = JSON.parse(localStorage.getItem('xg.trip') || 'null'); } catch (e) {}
+if (saved && saved.code) startTrack(saved.code, saved.phone); else locate(true);
+}
+</script>
+</body>
+</html>
